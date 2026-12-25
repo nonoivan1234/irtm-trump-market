@@ -68,6 +68,7 @@ python -c "import json; r=json.load(open('out/v4_results.json')); print(round(r[
 ```
 data/
   posts_2025_raw.parquet   2025 年 6,446 篇 Truth Social 貼文（truth_id、發文時間 UTC、內文、類型）
+                           來源：Hugging Face 資料集 Cameronk199/donald-trump-truth-social-posts 的 full_archive_posts，取 2025 年
   tx.parquet               台指期近月 1 分 K（開高低收、成交量、日夜盤），時間為台北時間
 out/
   llm_labels.csv           809 篇主樣本的清單（見下方說明）
@@ -105,7 +106,7 @@ paper_template.tex         論文樣板，數字用 @@名稱@@ 佔位
 
 **文字與模型。** 去網址、轉小寫、去停用詞，unigram + bigram，權重 (1 + log tf) × idf。分類器：Multinomial Naive Bayes、kNN、線性 SVM、邏輯斯迴歸。基準：隨機、關鍵字規則。
 
-**切分。** 照時間、逐月滾動。測試月從 4 月到 12 月各一次：
+**切分。** 切分是我們自己依發文時間做的，沒有使用資料集本身的任何分割（標籤來自台指期價格，不是資料集提供的）。照時間、逐月滾動，測試月從 4 月到 12 月各一次：
 
 - 訓練：測試月之前的所有貼文。
 - 驗證：3 月到測試月的前一個月，用來選超參數和定判定門檻。
