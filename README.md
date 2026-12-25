@@ -122,7 +122,7 @@ paper_template.tex         論文樣板，數字用 @@名稱@@ 佔位
 
 ## 常見問題
 
-**圖裡的中文變成方框。** 沒有裝 Noto Sans CJK TC。macOS：`brew install --cask font-noto-sans-cjk`；Ubuntu：`sudo apt install fonts-noto-cjk`。裝完刪掉 `~/.cache/matplotlib` 再重跑。
+**圖裡的中文變成方框。** 沒有裝 Noto Sans CJK TC。Ubuntu：`sudo apt install fonts-noto-cjk`。macOS 和 Windows 請到 Noto CJK 的 GitHub 發布頁下載安裝；字型名稱要是「Noto Sans CJK TC」（Google Fonts 上的「Noto Sans TC」名稱不同，程式認不到）。裝完刪掉 matplotlib 的字型快取（`~/.cache/matplotlib` 或 `~/.matplotlib`）再重跑。
 
 **步驟 5 找不到 xelatex。** 沒裝 LaTeX 的話可以跳過步驟 5，把 `paper/` 整個資料夾上傳到 Overleaf，編譯器選 XeLaTeX。注意步驟 5 才會把新的數字填進 `paper.tex`；只在 Overleaf 上編譯的話，數字是 repo 裡現有的版本。
 
