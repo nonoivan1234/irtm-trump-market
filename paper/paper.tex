@@ -1,0 +1,337 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{geometry}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\geometry{margin=2.4cm}
+\setmainfont{Noto Serif CJK TC}[BoldFont={Noto Serif CJK TC Bold},AutoFakeSlant=0.18]
+\setsansfont{Noto Sans CJK TC}[BoldFont={Noto Sans CJK TC Bold}]
+\XeTeXlinebreaklocale "zh"
+\XeTeXlinebreakskip = 0pt plus 1.2pt minus 0.1pt
+\linespread{1.32}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.2em}
+\captionsetup{font=small,labelfont=bf,labelsep=quad}
+\renewcommand{\figurename}{圖}
+\renewcommand{\tablename}{表}
+\renewcommand{\refname}{參考文獻}
+\renewcommand{\abstractname}{摘要}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.8em}{}
+\setlist{itemsep=0.1em,topsep=0.3em,leftmargin=2.2em}
+\newcommand{\spre}{\sigma^{\mathrm{pre}}}
+
+\title{\bfseries 川普的貼文何時影響市場？\\[0.2em]\large 以 z 分數定義市場反應，並以文字探勘方法偵測}
+\author{資訊檢索與文字探勘導論\quad 期末專題\quad 第 17 組}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent 本文研究能否只憑貼文的文字，判斷美國總統川普在 Truth Social 上的哪些貼文會影響市場。我們以 2025 年的貼文與台灣指數期貨 1 分鐘資料為對象。首先，我們把「影響市場」定義為發文後報酬的 z 分數絕對值大於 2，其中標準差取自過去 20 個交易日同一時刻的報酬；這個定義沒有任何需要估計的參數。平常沒有貼文時，1 分鐘報酬有 7.2\% 超過這個門檻；801 篇貼文中則有 9.1\%，其中提到貿易政策的貼文高達 19.5\%，其他貼文為 7.1\%，與平常相同。接著，我們以逐月滾動的訓練、驗證與測試切分，比較 TF-IDF 搭配四種分類器的偵測能力。邏輯斯迴歸的樣本外 ROC-AUC 為 0.61（1 分鐘）與 0.59（5 分鐘），高於隨機，但 Precision 僅 14\%、Recall 僅 29\%。簡單說：貿易政策貼文確實會在一分鐘內牽動市場，文字分類器也比人工挑關鍵字更能找出這些貼文，但還不足以逐篇準確預測。
+
+\medskip
+\noindent\textbf{關鍵詞：}文字分類、TF-IDF、事件研究、z 分數、社群媒體、金融市場
+\end{abstract}
+
+\section{緒論}
+
+美國總統川普習慣在 Truth Social 上直接宣布或預告政策，其中關稅與貿易相關的貼文被認為會立刻牽動金融市場。既有研究多半採事件研究法：先用關鍵字或主題模型選出貼文，再以迴歸檢驗發文後數分鐘到數小時的報酬或波動是否異常 \cite{gjerstad2021,bianchi2023}。這類研究回答的是「平均而言有沒有影響」，評估依據是迴歸係數的顯著性。至於「給定一篇新貼文，能否只憑文字判斷它會不會影響市場」這個預測問題，幾乎沒有研究以樣本外的 Precision、Recall 或 AUC 回答。以文字預測股價的研究雖然普遍採用依時間切分的訓練、驗證與測試 \cite{xu2018}，但對象是每日漲跌，不是單一貼文的即時影響。
+
+要回答預測問題，必須先替每一篇貼文定出「有沒有影響市場」的標籤。本文採用事件研究中最常見的做法，以 z 分數衡量發文後的報酬相對於平常有多大，並做三件事：
+\begin{enumerate}
+\item 以 z 分數定義「影響市場」，並比較貼文與沒有貼文的平常時點，說明這個標籤量到了什麼、沒有量到什麼（第 \ref{sec:def} 節）。
+\item 在嚴格的時間切分下，以課程中的文字表示法與分類器進行樣本外偵測實驗（第 \ref{sec:method}、\ref{sec:result} 節）。
+\item 與隨機、關鍵字規則兩個基準比較，看學出來的分類器幫了多少（第 \ref{sec:result} 節）。
+\end{enumerate}
+
+\section{資料}
+
+\textbf{貼文。}2025 年 1 月至 12 月川普帳號的 Truth Social 貼文共 6,446 篇。去除網址後，保留至少含三個英文單詞的 3,357 篇。我們只分析符合以下兩個條件的貼文：（一）發文時台指期貨正在交易；（二）前 30 分鐘內沒有其他貼文。第二個條件是為了歸因：川普常在幾分鐘內連發多篇，此時同一段價格變動無法歸給其中任何一篇。符合條件的有 809 篇；扣除無法計算 z 分數者，最後得到 801 篇。
+
+\textbf{價格。}台灣指數期貨近月契約的 1 分鐘成交資料。日盤為 08:45--13:45，夜盤為 15:00 至隔日 05:00（台北時間），涵蓋美國白天的大部分時段。貼文時間只精確到分鐘；記發文分鐘為 $P$，實際發文時刻落在 $[P, P+1)$。令 $c(t)$ 為時點 $t$ 之前最後一筆 1 分鐘收盤價。
+
+\section{「影響市場」的定義}\label{sec:def}
+
+\subsection{z 分數}
+
+對任一時點 $T$ 與時間長度 $h$（分鐘），定義報酬
+\begin{equation}
+r_h(T) = \frac{c(T+1+h) - c(T)}{c(T)} .
+\end{equation}
+基準價 $c(T)$ 是該分鐘開始前的價格，一定早於發文。因為實際發文時刻在 $[T, T+1)$ 之間，終點取 $T+1+h$，保證至少涵蓋發文後 $h$ 分鐘。本文報告 $h=1$ 與 $h=5$。
+
+市場在不同時段的波動差異很大，例如開盤與美股開盤前後遠比凌晨劇烈。因此「平常的波動」取自相同的時段：令 $T^{(1)},\dots,T^{(20)}$ 為 $T$ 之前 20 個交易日、同一盤別、同一時鐘時刻的時點，
+\begin{equation}
+\sigma_h(T) = \sqrt{\frac{1}{20}\sum_{d=1}^{20} r_h\big(T^{(d)}\big)^2}, \qquad
+z_h(T) = \frac{r_h(T)}{\sigma_h(T)} .
+\end{equation}
+
+\textbf{定義。}若發文分鐘 $P$ 滿足 $|z_h(P)| > 2$，稱該貼文\textbf{影響市場}。
+
+這個定義只用到發文之前的價格來決定 $\sigma_h$，沒有任何由資料估計或調整的參數；門檻 2 是事件研究的慣例，對應常態分配下約 5\% 的雙尾機率。貼文樣本的 1 分鐘報酬絕對值中位數為 2.2 個基點（1 基點 = 0.01\%），$\sigma_1$ 的中位數為 3.7 個基點，$\sigma_5$ 為 6.5 個基點。
+
+\subsection{平常時候與貼文的比較}
+
+要判斷貼文是否影響市場，需要知道沒有貼文時 $|z|>2$ 有多常發生。我們以每篇貼文的 20 個對照時點 $P^{(1)},\dots,P^{(20)}$ 作為「平常」：這些時點沒有該篇貼文，日內時段與貼文相同，並且各自以它們之前的 20 個交易日計算 $z$。共有 16,020 個對照時點。此外，我們事先以一組關鍵字（tariff、trade、China、Canada、Mexico、EU、deal 等）把貼文分成「提到貿易政策」（128 篇）與其他（673 篇）。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/fig1_groundtruth.pdf}
+\caption{（a）平常沒有貼文時，1 分鐘報酬 z 分數的分布；兩條虛線之外（橘色）即 $|z|>2$，平常占 7.2\%。（b）$|z|>2$ 的比例：平常、不提貿易政策的貼文、提到貿易政策的貼文。}
+\label{fig:gt}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{$|z_h|$ 超過門檻的比例。「發文前」是把同樣的定義套在發文前 12 分鐘的時點。}
+\label{tab:thr}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llrrrrrr}
+\toprule
+$h$ & 門檻 & 常態分配 & 平常 & 全部貼文 & 提到貿易政策 & 其他貼文 & 發文前 \\
+\midrule
+1 分鐘 & 1.5 & 13.4\% & 13.5\% & 18.0\% & 32.0\% & 15.3\% & 13.9\% \\
+ & 2 & 4.6\% & 7.2\% & 9.1\% & 19.5\% & 7.1\% & 5.9\% \\
+ & 2.5 & 1.2\% & 4.3\% & 5.7\% & 15.6\% & 3.9\% & 4.3\% \\
+ & 3 & 0.3\% & 2.6\% & 4.2\% & 11.7\% & 2.8\% & 3.0\% \\
+\addlinespace
+5 分鐘 & 1.5 & 13.4\% & 14.2\% & 14.4\% & 18.8\% & 13.5\% & 14.8\% \\
+ & 2 & 4.6\% & 7.8\% & 8.5\% & 13.3\% & 7.6\% & 8.5\% \\
+ & 2.5 & 1.2\% & 4.6\% & 5.7\% & 10.2\% & 4.9\% & 4.7\% \\
+ & 3 & 0.3\% & 2.9\% & 4.2\% & 8.6\% & 3.4\% & 3.2\% \\
+\addlinespace
+\bottomrule
+\end{tabular}}
+\end{table}
+
+圖 \ref{fig:gt} 與表 \ref{tab:thr} 顯示三件事。
+
+\textbf{第一，貿易政策貼文的反應明顯大於平常，而且集中在第 1 分鐘。}$h=1$ 時，平常有 7.2\% 的時點 $|z|>2$；提到貿易政策的貼文則有 19.5\%，是平常的 2.7 倍。門檻越高，差距越大：$|z|>3$ 時約為平常的 4.5 倍。$h=5$ 時差距縮小，$|z|>2$ 的比例為 13.3\%，平常為 7.8\%。
+
+\textbf{第二，其他貼文與平常沒有差別。}不提貿易政策的 673 篇貼文，$h=1$ 時 $|z|>2$ 的比例為 7.1\%，與平常的 7.2\% 幾乎相同；$h=5$ 時亦然（7.6\% 對 7.8\%）。
+
+\textbf{第三，發文之前沒有異常。}把同樣的定義套在發文前 12 分鐘，$h=1$ 的比例為 5.9\%，不高於平常。沒有證據顯示是市場先動、川普才發文。
+
+\textbf{其他主題的貼文有沒有反應？}貿易關鍵字是我們在實驗前就選定的。為了確認沒有漏掉其他會影響市場的主題，我們事後另外用幾組關鍵字檢查（表 \ref{tab:topic}）。只有貿易相關的三組明顯高於平常的 7.2\%，其中直接點名貿易對手國的貼文最高。戰爭與外交、聯準會、能源等主題，在排除同時提到貿易的貼文之後，都與平常差不多；國內政治、移民、股市則完全沒有反應。
+
+這個結果有兩個合理的解釋。第一，關稅是川普 2025 年最常臨時宣布的經濟政策，他的貼文往往就是第一手消息，市場事先並不知道。第二，我們觀察的是台指期貨，而台灣是出口導向的經濟體，關稅直接影響台股；相較之下，利率或戰事的消息，市場通常已從其他管道得知。
+
+\begin{table}[t]
+\centering\small
+\caption{各主題貼文在發文後 1 分鐘 $|z|>2$ 的比例（平常為 7.2\%）。下半部的主題已排除同時含有貿易關鍵字的貼文。這是事後檢查，不用於任何模型。}
+\label{tab:topic}
+\begin{tabular}{llrr}
+\toprule
+主題 & 關鍵字 & 篇數 & $|z|>2$ 的比例 \\
+\midrule
+貿易對手國 & Canada, Mexico, EU, Japan & 22 & 36.4\% \\
+中國 & China, Chinese, Xi & 30 & 23.3\% \\
+關稅、貿易 & tariff, trade, reciprocal, import, duties, deal & 104 & 19.2\% \\
+\addlinespace
+戰爭、外交 & Russia, Ukraine, Putin, Iran, Israel, Gaza, war & 73 & 9.6\% \\
+聯準會、利率 & Fed, Powell, interest rate, inflation & 33 & 9.1\% \\
+能源 & oil, gas, energy, OPEC & 36 & 8.3\% \\
+選舉、國內政治 & Democrat, Biden, election, fake news, radical left & 207 & 7.7\% \\
+移民、邊境 & border, immigration, illegal, migrant & 88 & 3.4\% \\
+股市、經濟 & stock, market, economy, jobs & 60 & 3.3\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{這個定義的限制}\label{sec:limit}
+
+\textbf{被標成正例的貼文，大部分其實不是貼文造成的。}平常就有 7.2\% 的時點 $|z_1|>2$（高於常態分配的 4.6\%，因為報酬有厚尾）。801 篇貼文中有 73 篇是正例，但即使貼文毫無影響，預期也會有約 58 篇。也就是說，正例中約有 79\% 是平常也會發生的波動，只有約 21\% 可能與貼文有關。這個問題沒有辦法完全避免：我們看不到「如果沒有這篇貼文，價格會怎麼走」，所以只能估計比例，沒辦法指出是哪幾篇。
+
+\textbf{市場本來就在大動的日子，容易被算成正例。}$\sigma_h$ 是過去 20 天同時段的平均波動，不是當天的波動。如果某一天市場特別劇烈，當天不管有沒有貼文，$|z|$ 都會偏大。這是 z 分數定義簡單的代價。
+
+\section{方法}\label{sec:method}
+
+\subsection{任務}
+
+二元分類：輸入一篇貼文的文字，輸出它是否影響市場，即 $|z_h(P)|>2$。$h=1$ 與 $h=5$ 各為一個任務。模型輸出連續分數，因此也可視為排序問題。
+
+\subsection{文字表示法與分類器}
+
+去除網址後轉成小寫，以英文字母序列斷詞，去除英文停用詞。以 unigram 與 bigram 為特徵，只保留在訓練資料中至少出現於 2 篇貼文的詞。詞 $t$ 在文件 $d$ 的權重為
+\begin{equation}
+w_{t,d} = \big(1+\log \mathrm{tf}_{t,d}\big)\cdot \log\frac{N}{\mathrm{df}_t},
+\end{equation}
+文件向量再做 $L_2$ 正規化 \cite{manning2008}。我們比較四種分類器：Multinomial Naive Bayes（使用原始詞頻）、kNN（cosine 相似度，以相似度加權投票）、線性 SVM \cite{joachims1998} 與邏輯斯迴歸。後兩者使用類別權重平衡正負例。
+
+\subsection{基準}
+
+\begin{itemize}
+\item \textbf{隨機：}ROC-AUC 為 0.5，PR-AUC 與 Precision 等於正例比例。
+\item \textbf{關鍵字規則：}貼文含有任一貿易政策關鍵字即判為正例。這是既有研究挑選貼文的標準做法，不需要訓練。
+\end{itemize}
+
+\subsection{訓練、驗證與測試}
+
+資料依時間切分，不隨機打亂 \cite{cerqueira2020}。貼文的用字會隨事件改變，隨機切分會讓模型在訓練時看到測試期才出現的詞。我們採逐月滾動（圖 \ref{fig:split}），測試月 $M$ 依序為 4 月至 12 月，每一輪：
+\begin{enumerate}
+\item \textbf{訓練集：}$M$ 月之前的所有貼文。詞彙表、idf、特徵選擇與分類器都只用訓練集計算。
+\item \textbf{驗證集：}3 月至 $M-1$ 月。每個驗證月的分數，由只用更早月份訓練的模型產生，因此同樣是樣本外。驗證集有兩個用途：（a）選超參數，每種分類器各有三個候選值（Naive Bayes 的平滑參數 0.1、0.5、1；kNN 的 $k=5,15,30$；SVM 的 $C=0.01,0.1,1$；邏輯斯迴歸的 $C=0.1,1,10$），取各驗證月 ROC-AUC 平均最高者；（b）定判定門檻，令判為正例的比例等於訓練集的正例比例，門檻取驗證分數的對應分位數。
+\item \textbf{測試集：}$M$ 月。以選定的超參數與門檻預測一次。
+\end{enumerate}
+切點都在月初，同一天的貼文必在同一個集合。標籤只用到發文後 6 分鐘內的價格與發文前的 $\sigma_h$，不會跨越切點。表 \ref{tab:split} 列出各輪的資料量。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig2_split.pdf}
+\caption{逐月滾動切分，以測試月為 8 月為例。測試月為 4 月至 12 月時各做一次；1 月至 3 月只作為訓練與驗證。}
+\label{fig:split}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{各輪的資料量。九個測試月合計 618 篇，正例 49 篇（$h=1$）與 53 篇（$h=5$）。}
+\label{tab:split}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrlrrr}
+\toprule
+ & \multicolumn{3}{c}{訓練集} & & \multicolumn{3}{c}{測試集} \\
+\cmidrule(lr){2-4}\cmidrule(lr){6-8}
+測試月 & 篇數 & 正例 ($h=1$) & 正例 ($h=5$) & 驗證月 & 篇數 & 正例 ($h=1$) & 正例 ($h=5$) \\
+\midrule
+4 月 & 183 & 24 & 15 & 3--3 月 & 78 & 8 & 13 \\
+5 月 & 261 & 32 & 28 & 3--4 月 & 60 & 5 & 4 \\
+6 月 & 321 & 37 & 32 & 3--5 月 & 84 & 10 & 7 \\
+7 月 & 405 & 47 & 39 & 3--6 月 & 79 & 4 & 4 \\
+8 月 & 484 & 51 & 43 & 3--7 月 & 85 & 6 & 7 \\
+9 月 & 569 & 57 & 50 & 3--8 月 & 60 & 6 & 4 \\
+10 月 & 629 & 63 & 54 & 3--9 月 & 53 & 4 & 8 \\
+11 月 & 682 & 67 & 62 & 3--10 月 & 62 & 5 & 4 \\
+12 月 & 744 & 72 & 66 & 3--11 月 & 57 & 1 & 2 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{評估指標}
+
+\begin{itemize}
+\item \textbf{ROC-AUC：}隨機取一篇正例與一篇負例，模型給正例較高分數的機率。
+\item \textbf{PR-AUC：}Precision--Recall 曲線下面積。正例很少時，它比 ROC-AUC 更能反映實際表現；隨機模型的 PR-AUC 等於正例比例 \cite{saito2015}。
+\item \textbf{Precision、Recall、$F_1$、MCC：}依驗證集定出的門檻判定後計算。Precision 是判為正例者中真為正例的比例；Recall 是所有正例中被找出的比例。
+\end{itemize}
+各測試月的分數先換算成在驗證分數中的百分位，再把九個測試月合併計算。
+
+\section{結果}\label{sec:result}
+
+\subsection{主要結果}
+
+\begin{table}[t]
+\centering\small
+\caption{$h=1$ 的樣本外結果（4--12 月，618 篇，正例 49 篇）。}
+\label{tab:main1}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llrrrrrr}
+\toprule
+ & 模型 & ROC-AUC & PR-AUC & Precision & Recall & $F_1$ & MCC \\
+\midrule
+基準 & 隨機 (理論值) & 0.500 & 0.079 & 7.9\% & -- & -- & 0.00 \\
+ & 關鍵字規則 & 0.523 & 0.102 & 14.3\% & 14.3\% & 0.143 & 0.07 \\
+\addlinespace
+文字 & Multinomial NB & 0.545 & 0.133 & 13.7\% & 14.3\% & 0.140 & 0.06 \\
+ & kNN & 0.592 & 0.145 & 14.6\% & 28.6\% & 0.193 & 0.11 \\
+ & 線性 SVM & 0.616 & 0.183 & 12.8\% & 20.4\% & 0.157 & 0.07 \\
+ & 邏輯斯迴歸 & 0.613 & 0.178 & 14.1\% & 28.6\% & 0.189 & 0.10 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{$h=5$ 的樣本外結果（4--12 月，618 篇，正例 53 篇）。}
+\label{tab:main5}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llrrrrrr}
+\toprule
+ & 模型 & ROC-AUC & PR-AUC & Precision & Recall & $F_1$ & MCC \\
+\midrule
+基準 & 隨機 (理論值) & 0.500 & 0.086 & 8.6\% & -- & -- & 0.00 \\
+ & 關鍵字規則 & 0.571 & 0.104 & 11.1\% & 9.4\% & 0.102 & 0.03 \\
+\addlinespace
+文字 & Multinomial NB & 0.560 & 0.150 & 18.8\% & 17.0\% & 0.178 & 0.11 \\
+ & kNN & 0.616 & 0.154 & 16.9\% & 18.9\% & 0.179 & 0.10 \\
+ & 線性 SVM & 0.579 & 0.190 & 11.7\% & 13.2\% & 0.124 & 0.04 \\
+ & 邏輯斯迴歸 & 0.586 & 0.189 & 14.8\% & 22.6\% & 0.179 & 0.09 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/fig3_results.pdf}
+\caption{各模型的樣本外 ROC-AUC。虛線為隨機（0.5）。}
+\label{fig:res}
+\end{figure}
+
+表 \ref{tab:main1}、\ref{tab:main5} 與圖 \ref{fig:res} 為主要結果。
+
+\textbf{文字有訊號，但很弱。}邏輯斯迴歸的 ROC-AUC 為 0.613（$h=1$）與 0.586（$h=5$），高於隨機的 0.5。線性 SVM 與 kNN 的結果相近，Multinomial Naive Bayes 最差。以驗證集定出的門檻判定時，邏輯斯迴歸在 $h=1$ 的 Precision 為 14\%、Recall 為 29\%：被挑出的貼文大約每七篇有一篇是正例，比隨機的 7.9\% 高，但多數正例沒有被找到。
+
+\textbf{學出來的分類器在 $h=1$ 勝過關鍵字規則。}關鍵字規則的 ROC-AUC 只有 0.52，邏輯斯迴歸為 0.61。$h=5$ 時兩者差不多（0.57 對 0.59）。
+
+
+\subsection{文字表示法的比較}
+
+\begin{table}[t]
+\centering\small
+\caption{不同文字表示法的樣本外結果（邏輯斯迴歸，$C=1$；每列只改一項）。}
+\label{tab:abl}
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{$h=1$} & \multicolumn{2}{c}{$h=5$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+設定 & ROC-AUC & PR-AUC & ROC-AUC & PR-AUC \\
+\midrule
+$(1+\log \mathrm{tf})\times \mathrm{idf}$,unigram + bigram (主要設定) & 0.604 & 0.174 & 0.588 & 0.178 \\
+權重改為二元 (出現/沒出現) & 0.619 & 0.187 & 0.560 & 0.162 \\
+權重改為原始詞頻 tf & 0.609 & 0.172 & 0.558 & 0.151 \\
+權重改為 $1+\log \mathrm{tf}$ (不乘 idf) & 0.592 & 0.179 & 0.584 & 0.181 \\
+只用 unigram & 0.602 & 0.166 & 0.570 & 0.159 \\
+加上 Porter stemming & 0.571 & 0.158 & 0.575 & 0.175 \\
+$\chi^2$ 特徵選擇,保留 1,000 個詞 & 0.596 & 0.163 & 0.588 & 0.168 \\
+$\chi^2$ 特徵選擇,保留 200 個詞 & 0.563 & 0.170 & 0.616 & 0.168 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+表 \ref{tab:abl} 比較不同的權重、n-gram、詞幹還原與 $\chi^2$ 特徵選擇。各種設定的 ROC-AUC 都落在 0.56 到 0.62 之間，彼此差距很小，沒有哪一種設定明顯較好。在正例只有幾十篇的情況下，表示法的選擇不是瓶頸。
+
+以全年資料計算、與 $h=1$ 正例關聯最強的詞（括號為出現在正例的篇數／出現的總篇數）為：permanently (3/3)、tomorrow morning (3/3)、canada (7/15)、additional (4/6)、tariffs (13/49)、shown (3/5)、mexico (3/5)、reciprocal tariff (3/5)。這些詞大多與關稅有關（Canada、tariffs、Mexico、reciprocal tariff、additional），也包含預告時間的用語（tomorrow morning），但除了 tariffs 與 Canada 之外，出現次數都很少。
+
+\section{討論與限制}
+
+\textbf{貼文的影響是真實的，但範圍很小。}圖 \ref{fig:gt} 是本文最直接的證據：提到貿易政策的貼文，發文後一分鐘的報酬明顯大於平常，其他貼文則沒有差別。以一整年來看，超出平常水準的正例只有十幾篇。
+
+\textbf{文字能偵測，但不足以逐篇預測。}TF-IDF 搭配線性分類器的 ROC-AUC 約 0.6，優於隨機，在 1 分鐘的任務上也優於關鍵字規則。但 Precision 只有一成多；而且標籤中約八成是平常也會發生的波動，這部分只看文字無從預測。
+
+\textbf{樣本數是最主要的限制。}全年只有 801 篇貼文、73 篇正例（$h=1$），測試期的正例約 50 篇。正例這麼少，模型之間 0.02、0.03 的差距不能當真。這個限制來自研究對象本身：只有一位作者、一年的資料，而且為了歸因只保留前 30 分鐘沒有其他貼文的獨立貼文（約占盤中有文字貼文的四成）。我們以逐月滾動讓 4 月到 12 月的每一篇貼文都被測試一次，但無法根本解決。納入 2026 年的貼文是最直接的改進。
+
+\textbf{其他限制。}（一）台指期貨反映的是美國政策對台灣股市的影響，結論未必適用於美股。（二）貼文時間只精確到分鐘，無法分析 1 分鐘以內的反應。（三）z 分數用的是過去 20 天的平均波動，市場當天特別劇烈時容易誤判（第 \ref{sec:limit} 節）。
+
+\section{結論}
+
+本文以 z 分數定義川普貼文是否影響市場，並以沒有貼文的對照時點作為比較基準。2025 年提到貿易政策的貼文中，有 19.5\% 在發文後一分鐘內出現 $|z|>2$ 的報酬，是平常的 2.7 倍；其他貼文與平常無異。在逐月滾動的樣本外測試中，TF-IDF 與線性分類器偵測這些貼文的 ROC-AUC 約為 0.6，優於隨機，在 1 分鐘的任務上也優於關鍵字規則，但 Precision 與 Recall 都偏低。川普的貼文確實會影響市場，但只限於少數貿易政策貼文；只靠文字可以略微提高找到它們的機率，卻不足以逐篇預測。
+
+\begin{thebibliography}{9}
+\small
+\bibitem{gjerstad2021} P. Gjerstad, P. F. Meyn, P. Molnár, and T. D. Næss. Do President Trump's tweets affect financial markets? \textit{Decision Support Systems}, 2021. doi:10.1016/j.dss.2021.113577.
+\bibitem{bianchi2023} F. Bianchi, R. Gómez-Cram, T. Kind, and H. Kung. Threats to central bank independence: High-frequency identification with Twitter. \textit{Journal of Monetary Economics}, 2023. doi:10.1016/j.jmoneco.2023.01.001.
+\bibitem{xu2018} Y. Xu and S. B. Cohen. Stock movement prediction from tweets and historical prices. In \textit{Proceedings of ACL}, 2018.
+\bibitem{manning2008} C. D. Manning, P. Raghavan, and H. Schütze. \textit{Introduction to Information Retrieval}. Cambridge University Press, 2008.
+\bibitem{joachims1998} T. Joachims. Text categorization with support vector machines: Learning with many relevant features. In \textit{Proceedings of ECML}, 1998.
+\bibitem{cerqueira2020} V. Cerqueira, L. Torgo, and I. Mozetic. Evaluating time series forecasting models: An empirical study on performance estimation methods. \textit{Machine Learning}, 109:1997--2028, 2020.
+\bibitem{saito2015} T. Saito and M. Rehmsmeier. The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets. \textit{PLOS ONE}, 10(3):e0118432, 2015.
+\end{thebibliography}
+
+\end{document}
